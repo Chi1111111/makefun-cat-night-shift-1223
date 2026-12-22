@@ -1,49 +1,38 @@
-// Cat on the night shift — make.fun one-image entry.
-// Copies the bundled 1024x1024 JPEG to $MAKEFUN_OUTPUT_DIR/entry.jpg,
-// then reads it back and asserts magic bytes, size and exact equality.
-
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+const title: string = "Night shift supervisor, inspecting the 3 a.m. snack inventory.";
 const here = dirname(fileURLToPath(import.meta.url));
-const SOURCE = join(here, "cat.jpg");
+const source = join(here, "cat.jpg");
 
-function assertJpeg(buf: Buffer, label: string): void {
-  if (buf.length < 10_000) {
-    throw new Error(`${label} is suspiciously small: ${buf.length} bytes`);
-  }
-  const soi = buf[0] === 0xff && buf[1] === 0xd8;
-  const eoi = buf[buf.length - 2] === 0xff && buf[buf.length - 1] === 0xd9;
-  if (!soi || !eoi) {
-    throw new Error(`${label} is not a well-formed JPEG (SOI=${soi}, EOI=${eoi})`);
-  }
-}
-
-function main(): void {
-  let outDir =
-    process.env.MAKEFUN_OUTPUT_DIR && process.env.MAKEFUN_OUTPUT_DIR.length > 0
-      ? process.env.MAKEFUN_OUTPUT_DIR
-      : "/output";
+function outputFolder(): string {
+  const envDir = process.env.MAKEFUN_OUTPUT_DIR?.trim();
+  if (envDir) return envDir;
   try {
-    mkdirSync(outDir, { recursive: true });
+    mkdirSync("/output", { recursive: true });
+    return "/output";
   } catch {
-    outDir = process.cwd();
+    return join(process.cwd(), "output");
   }
-
-  const image = readFileSync(SOURCE);
-  assertJpeg(image, "cat.jpg");
-
-  const target = join(outDir, "entry.jpg");
-  writeFileSync(target, image);
-
-  // Read-back verification: bytes on disk must match the source exactly.
-  const back = readFileSync(target);
-  assertJpeg(back, "entry.jpg");
-  if (!back.equals(image)) {
-    throw new Error("read-back mismatch: entry.jpg differs from cat.jpg");
-  }
-  console.log(`wrote ${target} (${back.length} bytes, JPEG verified)`);
 }
 
-main();
+if (!existsSync(source)) throw new Error(`missing source image: ${source}`);
+const before = statSync(source);
+if (!before.isFile()) throw new Error("cat.jpg is not a regular file");
+if (before.size < 1024) throw new Error(`cat.jpg looks truncated: ${before.size} bytes`);
+
+const folder = outputFolder();
+mkdirSync(folder, { recursive: true });
+const imageOut = join(folder, "entry.jpg");
+copyFileSync(source, imageOut);
+const after = statSync(imageOut);
+if (after.size !== before.size) {
+  throw new Error(`copy size mismatch: ${before.size} -> ${after.size}`);
+}
+if (title.includes("\n") || title.length > 120) {
+  throw new Error("title must be one short line");
+}
+writeFileSync(join(folder, "entry.txt"), title + "\n", "utf8");
+console.log(`copied cat.jpg (${before.size} bytes) to ${imageOut}`);
+console.log(`title: ${title}`);
